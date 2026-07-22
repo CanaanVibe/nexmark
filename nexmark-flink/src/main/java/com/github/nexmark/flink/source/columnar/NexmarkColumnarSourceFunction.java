@@ -27,7 +27,6 @@ import org.apache.arrow.vector.VectorSchemaRoot;
 import org.apache.arrow.vector.types.pojo.Schema;
 import org.apache.auron.flink.arrow.AuronColumnarBatchRecord;
 import org.apache.auron.flink.arrow.FlinkArrowUtils;
-import org.apache.auron.flink.arrow.FlinkArrowWriter;
 import org.apache.auron.flink.runtime.operator.FlinkAuronFunction;
 import org.apache.auron.metric.MetricNode;
 import org.apache.auron.protobuf.PhysicalPlanNode;
@@ -68,7 +67,8 @@ import java.util.concurrent.atomic.AtomicReference;
  *   <li><b>BATCH</b> (columnar): when the Auron global optimizer assigns {@code EmitMode.BATCH} (the
  *       sole downstream consumer is a chained one-input Auron operator at the same parallelism) AND
  *       object reuse is enabled, each batch of events is converted into an Arrow {@link
- *       VectorSchemaRoot} via {@link FlinkArrowWriter} and emitted as a single by-reference {@link
+ *       VectorSchemaRoot} via {@link DirectEventArrowWriter} (events written straight into the
+ *       Arrow vectors, no RowData intermediate) and emitted as a single by-reference {@link
  *       AuronColumnarBatchRecord} carrier — the downstream native operator pushes it over the C-Data
  *       FFI without any row&lt;-&gt;column round-trip.
  *   <li><b>PER_ROW</b> (the safe default): plain {@link RowData} rows, exactly what the row-based
@@ -157,12 +157,12 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 		static final Chunk END = new Chunk(null, null, null, 0, 0);
 
 		final VectorSchemaRoot root;
-		final FlinkArrowWriter writer;
+		final DirectEventArrowWriter writer;
 		final RowData[] rows;
 		int count;
 		long firstWallclockTimestamp;
 
-		Chunk(VectorSchemaRoot root, FlinkArrowWriter writer, RowData[] rows, int count, long firstWallclock) {
+		Chunk(VectorSchemaRoot root, DirectEventArrowWriter writer, RowData[] rows, int count, long firstWallclock) {
 			this.root = root;
 			this.writer = writer;
 			this.rows = rows;
@@ -242,7 +242,7 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 				if (batchMode) {
 					VectorSchemaRoot root = VectorSchemaRoot.create(arrowSchema, allocator);
 					roots.add(root);
-					free.add(new Chunk(root, FlinkArrowWriter.create(root, rowType), null, 0, 0));
+					free.add(new Chunk(root, new DirectEventArrowWriter(root, appendEventTime), null, 0, 0));
 				} else {
 					free.add(new Chunk(null, null, new RowData[batchSize], 0, 0));
 				}
@@ -321,6 +321,11 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 					if (i == 0) {
 						chunk.firstWallclockTimestamp = next.wallclockTimestamp;
 					}
+					if (chunk.writer != null) {
+						// Columnar: events go straight into the Arrow vectors — no RowData layer.
+						chunk.writer.write(next);
+						continue;
+					}
 					RowData row = deserializer.deserialize(next.event);
 					if (appendEventTime) {
 						// Physical dateTime column: same value the classic computed column derives
@@ -333,11 +338,7 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 						withTime.setField(4, TimestampData.fromEpochMillis(next.eventTimestamp));
 						row = withTime;
 					}
-					if (chunk.writer != null) {
-						chunk.writer.write(row);
-					} else {
-						chunk.rows[i] = row;
-					}
+					chunk.rows[i] = row;
 				}
 				if (chunk.writer != null) {
 					chunk.writer.finish();
