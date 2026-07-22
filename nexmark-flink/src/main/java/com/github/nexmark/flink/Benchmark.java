@@ -123,7 +123,8 @@ public class Benchmark {
 					location,
 					flinkDist,
 					totalMetrics,
-					category);
+					category,
+					nexmarkConf);
 		} else {
 			executeQueries(
 					queries,
@@ -136,7 +137,8 @@ public class Benchmark {
 					location,
 					flinkDist,
 					totalMetrics,
-					category);
+					category,
+					nexmarkConf);
 		}
 
 		// print benchmark summary
@@ -198,7 +200,8 @@ public class Benchmark {
 			Path location,
 			Path flinkDist,
 			LinkedHashMap<String, JobBenchmarkMetric> totalMetrics,
-			String category) {
+			String category,
+			Configuration nexmarkConf) {
 		for (String queryName : queries) {
 			Workload workload = workloadSuite.getQueryWorkload(queryName);
 			if (workload == null) {
@@ -222,7 +225,8 @@ public class Benchmark {
 							flinkDist,
 							reporter,
 							flinkRestClient,
-							category);
+							category,
+							nexmarkConf);
 			JobBenchmarkMetric metric = runner.run();
 			totalMetrics.put(queryName, metric);
 		}
@@ -239,7 +243,8 @@ public class Benchmark {
 			Path location,
 			Path flinkDist,
 			LinkedHashMap<String, JobBenchmarkMetric> totalMetrics,
-			String category) {
+			String category,
+			Configuration nexmarkConf) {
 		for (String queryName : queries) {
 			Workload workload = workloadSuite.getQueryWorkload(queryName);
 			if (workload == null) {
@@ -263,7 +268,8 @@ public class Benchmark {
 							flinkDist,
 							reporter,
 							flinkRestClient,
-							category);
+							category,
+							nexmarkConf);
 			JobBenchmarkMetric metric = runner.run();
 			totalMetrics.put(queryName, metric);
 		}

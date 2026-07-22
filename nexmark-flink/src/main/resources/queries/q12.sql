@@ -14,7 +14,7 @@ CREATE TABLE nexmark_q12 (
   starttime TIMESTAMP(3),
   endtime TIMESTAMP(3)
 ) WITH (
-  'connector' = 'blackhole'
+  'connector' = '${SINK_CONNECTOR}'
 );
 
 CREATE VIEW B AS SELECT *, PROCTIME() as p_time FROM bid;

@@ -9,7 +9,7 @@ CREATE TABLE nexmark_q4 (
   id BIGINT,
   final BIGINT
 ) WITH (
-  'connector' = 'blackhole'
+  'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO nexmark_q4

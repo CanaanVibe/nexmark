@@ -13,7 +13,7 @@ CREATE TABLE nexmark_q11 (
   starttime TIMESTAMP(3),
   endtime TIMESTAMP(3)
 ) WITH (
-  'connector' = 'blackhole'
+  'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO nexmark_q11

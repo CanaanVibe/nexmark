@@ -27,6 +27,7 @@ import com.github.nexmark.flink.metric.Savepoint;
 import com.github.nexmark.flink.utils.AutoClosableProcess;
 import com.github.nexmark.flink.workload.Workload;
 
+import org.apache.flink.configuration.Configuration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -53,8 +54,9 @@ public class QueryRunner {
 	private final Path flinkDist;
 	private final MetricReporter metricReporter;
 	private final FlinkRestClient flinkRestClient;
+	private final Configuration nexmarkConf;
 
-	public QueryRunner(String queryName, Workload workload, Path location, Path flinkDist, MetricReporter metricReporter, FlinkRestClient flinkRestClient, String category) {
+	public QueryRunner(String queryName, Workload workload, Path location, Path flinkDist, MetricReporter metricReporter, FlinkRestClient flinkRestClient, String category, Configuration nexmarkConf) {
 		this.queryName = queryName;
 		this.workload = workload;
 		this.location = location;
@@ -63,6 +65,7 @@ public class QueryRunner {
 		this.flinkDist = flinkDist;
 		this.metricReporter = metricReporter;
 		this.flinkRestClient = flinkRestClient;
+		this.nexmarkConf = nexmarkConf;
 	}
 
 	public JobBenchmarkMetric run() {
@@ -156,14 +159,34 @@ public class QueryRunner {
 		varsMap.put("PERSON_PROPORTION", String.valueOf(workload.getPersonProportion()));
 		varsMap.put("AUCTION_PROPORTION", String.valueOf(workload.getAuctionProportion()));
 		varsMap.put("BID_PROPORTION", String.valueOf(workload.getBidProportion()));
-		varsMap.put("NEXMARK_TABLE", workload.getKafkaServers() == null ? "datagen" : "kafka");
+		varsMap.put("NEXMARK_TABLE", getNexmarkTable());
 		varsMap.put("BOOTSTRAP_SERVERS", workload.getKafkaServers() == null ? "" : workload.getKafkaServers());
+		varsMap.put("SINK_CONNECTOR", nexmarkConf.get(FlinkNexmarkOptions.SINK_CONNECTOR));
+		varsMap.put("COLUMNAR_BATCH_SIZE", String.valueOf(nexmarkConf.get(FlinkNexmarkOptions.COLUMNAR_BATCH_SIZE)));
+		varsMap.put("COLUMNAR_GEN_THREADS", String.valueOf(nexmarkConf.get(FlinkNexmarkOptions.COLUMNAR_GEN_THREADS)));
 		return varsMap;
+	}
+
+	private boolean isColumnarSource() {
+		return workload.getKafkaServers() == null
+				&& FlinkNexmarkOptions.SOURCE_TYPE_COLUMNAR.equalsIgnoreCase(
+						nexmarkConf.get(FlinkNexmarkOptions.SOURCE_TYPE));
+	}
+
+	private String getNexmarkTable() {
+		if (workload.getKafkaServers() != null) {
+			return "kafka";
+		}
+		return isColumnarSource() ? "datagen_columnar" : "datagen";
 	}
 
 	private List<String> initializeAllSqlLines(Map<String, String> vars) throws IOException {
 		List<String> allLines = new ArrayList<>();
+		allLines.addAll(FlinkNexmarkOptions.getSqlSetStatements(nexmarkConf));
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_gen.sql")));
+		if (isColumnarSource()) {
+			allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_gen_columnar.sql")));
+		}
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_kafka.sql")));
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_views.sql")));
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), queryName + ".sql")));

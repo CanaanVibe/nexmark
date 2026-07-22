@@ -65,3 +65,14 @@ flink.rest.port: 8081
 #==============================================================================
 
 # kafka.bootstrap.servers: ***:9092
+
+#==============================================================================
+# Auron native operator benchmarking (see conf/nexmark_auron.yaml for details)
+#==============================================================================
+
+# nexmark.source.type: columnar
+# nexmark.source.columnar.batch-size: 8192
+# nexmark.source.columnar.gen-threads: 2
+# nexmark.sink.connector: auron-blackhole
+# nexmark.sql.set.table.exec.external-planner.enabled: true
+# nexmark.sql.set.pipeline.object-reuse: true

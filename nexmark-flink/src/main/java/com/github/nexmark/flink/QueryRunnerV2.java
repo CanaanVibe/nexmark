@@ -28,6 +28,7 @@ import com.github.nexmark.flink.utils.AutoClosableProcess;
 import com.github.nexmark.flink.workload.Workload;
 
 import org.apache.flink.api.java.tuple.Tuple2;
+import org.apache.flink.configuration.Configuration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -54,8 +55,9 @@ public class QueryRunnerV2 {
 	private final Path flinkDist;
 	private final MetricReporter metricReporter;
 	private final FlinkRestClient flinkRestClient;
+	private final Configuration nexmarkConf;
 
-	public QueryRunnerV2(String queryName, Workload workload, Path location, Path flinkDist, MetricReporter metricReporter, FlinkRestClient flinkRestClient, String category) {
+	public QueryRunnerV2(String queryName, Workload workload, Path location, Path flinkDist, MetricReporter metricReporter, FlinkRestClient flinkRestClient, String category, Configuration nexmarkConf) {
 		this.queryName = queryName;
 		this.workload = workload;
 		this.location = location;
@@ -64,6 +66,7 @@ public class QueryRunnerV2 {
 		this.flinkDist = flinkDist;
 		this.metricReporter = metricReporter;
 		this.flinkRestClient = flinkRestClient;
+		this.nexmarkConf = nexmarkConf;
 	}
 
 	public JobBenchmarkMetric run() {
@@ -188,8 +191,16 @@ public class QueryRunnerV2 {
 		varsMap.put("PERSON_PROPORTION", String.valueOf(workload.getPersonProportion()));
 		varsMap.put("AUCTION_PROPORTION", String.valueOf(workload.getAuctionProportion()));
 		varsMap.put("BID_PROPORTION", String.valueOf(workload.getBidProportion()));
-		varsMap.put("NEXMARK_TABLE", "datagen");
+		varsMap.put("NEXMARK_TABLE", isColumnarSource() ? "datagen_columnar" : "datagen");
+		varsMap.put("SINK_CONNECTOR", nexmarkConf.get(FlinkNexmarkOptions.SINK_CONNECTOR));
+		varsMap.put("COLUMNAR_BATCH_SIZE", String.valueOf(nexmarkConf.get(FlinkNexmarkOptions.COLUMNAR_BATCH_SIZE)));
+		varsMap.put("COLUMNAR_GEN_THREADS", String.valueOf(nexmarkConf.get(FlinkNexmarkOptions.COLUMNAR_GEN_THREADS)));
 		return varsMap;
+	}
+
+	private boolean isColumnarSource() {
+		return FlinkNexmarkOptions.SOURCE_TYPE_COLUMNAR.equalsIgnoreCase(
+				nexmarkConf.get(FlinkNexmarkOptions.SOURCE_TYPE));
 	}
 
 	private List<String> initializeAllSqlLines(Map<String, String> vars, String name, Savepoint savepoint) throws IOException {
@@ -201,7 +212,11 @@ public class QueryRunnerV2 {
 		if (name != null && !name.isEmpty()) {
 			allLines.add("SET 'pipeline.name' = '" + name + "';");
 		}
+		allLines.addAll(FlinkNexmarkOptions.getSqlSetStatements(nexmarkConf));
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_gen_v2.sql")));
+		if (isColumnarSource()) {
+			allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_gen_columnar_v2.sql")));
+		}
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_kafka.sql")));
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), "ddl_views.sql")));
 		allLines.addAll(initializeSqlFileLines(vars, new File(queryLocation.toFile(), queryName + ".sql")));

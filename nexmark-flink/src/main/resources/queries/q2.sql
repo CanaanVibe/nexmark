@@ -17,7 +17,7 @@ CREATE TABLE nexmark_q2 (
   auction  BIGINT,
   price  BIGINT
 ) WITH (
-  'connector' = 'blackhole'
+  'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO nexmark_q2

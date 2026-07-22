@@ -65,6 +65,26 @@ Select one of the versions to run the benchmark according to your requirements.
  - [Nexmark Benchmark V1 Guideline](./GUIDE_V1.md)
  - [Nexmark Benchmark V2 Guideline](./GUIDE_V2.md)
 
+### Benchmarking Auron native Flink operators
+
+Nexmark can benchmark [Auron](https://github.com/apache/auron)'s native (vectorized) Flink
+operators end to end. Two building blocks are provided:
+
+- A `nexmark-columnar` connector: it generates exactly the same events as the row-based
+  `nexmark` connector (same deterministic generator), converts them into Arrow batches with
+  configurable per-subtask generation concurrency (`gen-threads`), and — when the downstream
+  operator is an Auron native operator — emits whole batches by reference so the pipeline is
+  columnar from the source down, with zero row&lt;-&gt;column conversion. When Auron is disabled
+  the same table falls back to plain row emission, so one DDL serves both A/B sides.
+- Configurable query sinks: every query writes to `${SINK_CONNECTOR}` (default `blackhole`);
+  set `nexmark.sink.connector: auron-blackhole` to discard results while consuming columnar
+  batches by reference at the sink.
+
+See `nexmark-flink/src/main/resources/conf/nexmark_auron.yaml` for a complete example
+(including the `nexmark.sql.set.*` passthrough that enables the Auron planner and object
+reuse per query). The Auron assembly jar and the patched flink-table-planner must be deployed
+on the Flink cluster.
+
 ## Roadmap
 
 1. Run Nexmark benchmark for more stream processing systems, such as Spark, KSQL. However, they don't have complete streaming SQL features. Therefore, not all of the queries can be ran in these systems. But we can implement the queries in programing way using Spark Streaming, Kafka Streams.

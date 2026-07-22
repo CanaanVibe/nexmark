@@ -11,7 +11,7 @@ CREATE TABLE discard_sink (
       drop_time  TIMESTAMP(3),
       drop_diff  BIGINT
 ) WITH (
-    'connector' = 'blackhole'
+    'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO discard_sink

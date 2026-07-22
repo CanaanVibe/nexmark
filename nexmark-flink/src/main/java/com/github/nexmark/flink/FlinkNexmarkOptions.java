@@ -20,8 +20,13 @@ package com.github.nexmark.flink;
 
 import org.apache.flink.configuration.ConfigOption;
 import org.apache.flink.configuration.ConfigOptions;
+import org.apache.flink.configuration.Configuration;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
 
 /**
  * Options to control the nexmark-flink benchmark behaviors.
@@ -79,4 +84,60 @@ public class FlinkNexmarkOptions {
 		.defaultValue(8081)
 		.withDescription("Flink REST port.");
 
+	public static final ConfigOption<String> SINK_CONNECTOR = ConfigOptions
+		.key("nexmark.sink.connector")
+		.stringType()
+		.defaultValue("blackhole")
+		.withDescription("Connector identifier substituted into the ${SINK_CONNECTOR} placeholder "
+			+ "of the query sink tables. Use 'auron-blackhole' to benchmark Auron native operators "
+			+ "with a columnar-batch discarding sink.");
+
+	public static final ConfigOption<String> SOURCE_TYPE = ConfigOptions
+		.key("nexmark.source.type")
+		.stringType()
+		.defaultValue("rowdata")
+		.withDescription("Which datagen source table the person/auction/bid views read from: "
+			+ "'rowdata' (the FLIP-27 'nexmark' connector) or 'columnar' (the 'nexmark-columnar' "
+			+ "connector emitting Arrow batches for Auron native operators). Ignored when "
+			+ "kafka.bootstrap.servers is configured.");
+
+	public static final String SOURCE_TYPE_COLUMNAR = "columnar";
+
+	public static final ConfigOption<Integer> COLUMNAR_BATCH_SIZE = ConfigOptions
+		.key("nexmark.source.columnar.batch-size")
+		.intType()
+		.defaultValue(8192)
+		.withDescription("Events per Arrow batch emitted by the 'nexmark-columnar' source.");
+
+	public static final ConfigOption<Integer> COLUMNAR_GEN_THREADS = ConfigOptions
+		.key("nexmark.source.columnar.gen-threads")
+		.intType()
+		.defaultValue(2)
+		.withDescription("Concurrent generation worker threads per 'nexmark-columnar' source subtask.");
+
+	/**
+	 * Prefix for passing arbitrary Flink SQL session options: every
+	 * {@code nexmark.sql.set.<key>: <value>} entry in nexmark.yaml is prepended to the submitted
+	 * SQL as {@code SET '<key>' = '<value>';}. E.g. to benchmark Auron native operators:
+	 *
+	 * <pre>
+	 * nexmark.sql.set.table.exec.external-planner.enabled: true
+	 * nexmark.sql.set.pipeline.object-reuse: true
+	 * </pre>
+	 */
+	public static final String SQL_SET_PREFIX = "nexmark.sql.set.";
+
+	/** Returns {@code SET '<key>' = '<value>';} statements from all {@link #SQL_SET_PREFIX} entries. */
+	public static List<String> getSqlSetStatements(Configuration conf) {
+		// TreeMap for a stable statement order.
+		Map<String, String> ordered = new TreeMap<>(conf.toMap());
+		List<String> statements = new ArrayList<>();
+		for (Map.Entry<String, String> entry : ordered.entrySet()) {
+			if (entry.getKey().startsWith(SQL_SET_PREFIX)) {
+				String key = entry.getKey().substring(SQL_SET_PREFIX.length());
+				statements.add("SET '" + key + "' = '" + entry.getValue() + "';");
+			}
+		}
+		return statements;
+	}
 }

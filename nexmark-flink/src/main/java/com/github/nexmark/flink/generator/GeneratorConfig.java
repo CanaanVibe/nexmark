@@ -183,6 +183,15 @@ public class GeneratorConfig implements Serializable {
             configuration, baseTime, firstEventId, maxEvents, stopAtEvents, firstEventNumber);
   }
 
+  /**
+   * Return copy of this config with the given event-time base. Used on checkpoint restore to keep
+   * event timestamps on the original job's timeline instead of the resubmitted job's submit time.
+   */
+  public GeneratorConfig withBaseTime(long baseTime) {
+    return new GeneratorConfig(
+            configuration, baseTime, firstEventId, maxEvents, stopAtEvent, firstEventNumber);
+  }
+
   /** Return an estimate of the bytes needed by {@code numEvents}. */
   public long estimatedBytesForEvents(long numEvents) {
     long numPersons =

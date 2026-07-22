@@ -12,7 +12,7 @@ CREATE TABLE discard_sink (
       bottom_tstamp  TIMESTAMP(3),
       end_tstamp  TIMESTAMP(3)
 ) WITH (
-    'connector' = 'blackhole'
+    'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO discard_sink

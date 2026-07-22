@@ -12,7 +12,7 @@ CREATE TABLE discard_sink (
       end_tstamp  TIMESTAMP(3),
       avg_price  BIGINT
 ) WITH (
-    'connector' = 'blackhole'
+    'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO discard_sink

@@ -14,3 +14,4 @@
 # limitations under the License.
 
 com.github.nexmark.flink.source.NexmarkTableSourceFactory
+com.github.nexmark.flink.source.columnar.NexmarkColumnarTableSourceFactory

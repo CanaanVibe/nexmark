@@ -16,7 +16,7 @@ CREATE TABLE nexmark_q14 (
     extra VARCHAR,
     c_counts BIGINT
 ) WITH (
-  'connector' = 'blackhole'
+  'connector' = '${SINK_CONNECTOR}'
 );
 
 INSERT INTO nexmark_q14
