@@ -28,12 +28,11 @@ CREATE TABLE datagen_columnar (
         url  VARCHAR,
         `dateTime`  TIMESTAMP(3),
         extra  VARCHAR>,
-    `dateTime` AS
-        CASE
-            WHEN event_type = 0 THEN person.`dateTime`
-            WHEN event_type = 1 THEN auction.`dateTime`
-            ELSE bid.`dateTime`
-        END,
+    -- Physical event-time column (filled by the source with the same value the classic
+    -- computed CASE column would derive). A computed column here would need a Calc between
+    -- the source and the watermark assigner that Auron declines (pass-throughs + CASE only),
+    -- which would block whole-batch columnar emission from the source.
+    `dateTime`  TIMESTAMP(3),
     WATERMARK FOR `dateTime` AS `dateTime` - INTERVAL '4' SECOND
 ) WITH (
     'connector' = 'nexmark-columnar',

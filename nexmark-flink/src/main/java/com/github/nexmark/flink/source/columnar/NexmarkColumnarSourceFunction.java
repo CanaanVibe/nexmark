@@ -40,7 +40,9 @@ import org.apache.flink.runtime.state.FunctionInitializationContext;
 import org.apache.flink.runtime.state.FunctionSnapshotContext;
 import org.apache.flink.streaming.api.checkpoint.CheckpointedFunction;
 import org.apache.flink.streaming.api.functions.source.RichParallelSourceFunction;
+import org.apache.flink.table.data.GenericRowData;
 import org.apache.flink.table.data.RowData;
+import org.apache.flink.table.data.TimestampData;
 import org.apache.flink.table.types.logical.RowType;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -107,6 +109,15 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 	private final RowType rowType;
 	private final int batchSize;
 	private final int genThreads;
+	/**
+	 * True when the DDL declares a 5th physical {@code dateTime} column: the source fills it with
+	 * the event timestamp (identical to the classic computed column {@code CASE WHEN event_type...}
+	 * since person/auction/bid.dateTime all carry the same adjusted event timestamp). A physical
+	 * column lets the watermark be defined without a computed-column Calc between the source and
+	 * the first native operator — that Calc is all pass-throughs + one unconvertible CASE, so Auron
+	 * declines it and its presence would keep the source on PER_ROW emission.
+	 */
+	private final boolean appendEventTime;
 
 	private EmitMode emitMode = EmitMode.PER_ROW;
 	private volatile boolean running = true;
@@ -133,6 +144,7 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 		this.rowType = rowType;
 		this.batchSize = batchSize;
 		this.genThreads = genThreads;
+		this.appendEventTime = rowType.getFieldCount() == 5;
 	}
 
 	// ------------------------------------------------------------------------
@@ -310,6 +322,17 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 						chunk.firstWallclockTimestamp = next.wallclockTimestamp;
 					}
 					RowData row = deserializer.deserialize(next.event);
+					if (appendEventTime) {
+						// Physical dateTime column: same value the classic computed column derives
+						// (all three nested dateTime fields carry the adjusted event timestamp).
+						GenericRowData base = (GenericRowData) row;
+						GenericRowData withTime = new GenericRowData(5);
+						for (int f = 0; f < 4; f++) {
+							withTime.setField(f, base.getField(f));
+						}
+						withTime.setField(4, TimestampData.fromEpochMillis(next.eventTimestamp));
+						row = withTime;
+					}
 					if (chunk.writer != null) {
 						chunk.writer.write(row);
 					} else {

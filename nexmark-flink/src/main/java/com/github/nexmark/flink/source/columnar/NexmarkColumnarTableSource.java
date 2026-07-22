@@ -40,11 +40,14 @@ import java.util.Objects;
 public class NexmarkColumnarTableSource implements ScanTableSource {
 
 	private final GeneratorConfig config;
+	private final RowType rowType;
 	private final int batchSize;
 	private final int genThreads;
 
-	public NexmarkColumnarTableSource(GeneratorConfig config, int batchSize, int genThreads) {
+	public NexmarkColumnarTableSource(
+			GeneratorConfig config, RowType rowType, int batchSize, int genThreads) {
 		this.config = config;
+		this.rowType = rowType;
 		this.batchSize = batchSize;
 		this.genThreads = genThreads;
 	}
@@ -56,8 +59,6 @@ public class NexmarkColumnarTableSource implements ScanTableSource {
 
 	@Override
 	public ScanRuntimeProvider getScanRuntimeProvider(ScanContext scanContext) {
-		RowType rowType = (RowType) NexmarkTableSource.RESOLVED_SCHEMA
-				.toPhysicalRowDataType().getLogicalType();
 		return SourceFunctionProvider.of(
 				new NexmarkColumnarSourceFunction(config, rowType, batchSize, genThreads),
 				false);
@@ -65,7 +66,7 @@ public class NexmarkColumnarTableSource implements ScanTableSource {
 
 	@Override
 	public DynamicTableSource copy() {
-		return new NexmarkColumnarTableSource(config, batchSize, genThreads);
+		return new NexmarkColumnarTableSource(config, rowType, batchSize, genThreads);
 	}
 
 	@Override
@@ -84,12 +85,13 @@ public class NexmarkColumnarTableSource implements ScanTableSource {
 		NexmarkColumnarTableSource that = (NexmarkColumnarTableSource) o;
 		return batchSize == that.batchSize
 				&& genThreads == that.genThreads
-				&& Objects.equals(config, that.config);
+				&& Objects.equals(config, that.config)
+				&& Objects.equals(rowType, that.rowType);
 	}
 
 	@Override
 	public int hashCode() {
-		return Objects.hash(config, batchSize, genThreads);
+		return Objects.hash(config, rowType, batchSize, genThreads);
 	}
 
 	@Override

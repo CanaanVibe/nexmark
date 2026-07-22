@@ -31,6 +31,7 @@ import org.apache.flink.table.api.ValidationException;
 import org.apache.flink.table.connector.source.DynamicTableSource;
 import org.apache.flink.table.factories.DynamicTableSourceFactory;
 import org.apache.flink.table.factories.FactoryUtil;
+import org.apache.flink.table.types.logical.RowType;
 
 import java.util.Collections;
 import java.util.HashSet;
@@ -76,6 +77,25 @@ public class NexmarkColumnarTableSourceFactory implements DynamicTableSourceFact
 			throw new ValidationException("Option 'gen-threads' must be positive, but was: " + genThreads);
 		}
 
+		// 4 physical columns (event_type, person, auction, bid) like the row-based connector, or 5
+		// with a trailing physical dateTime the source fills with the event timestamp. The physical
+		// variant avoids a computed-column Calc between source and watermark assigner, which would
+		// otherwise stay a vanilla Flink operator and block whole-batch (BATCH) emission to Auron.
+		RowType rowType = (RowType) context.getPhysicalRowDataType().getLogicalType();
+		if (rowType.getFieldCount() != 4 && rowType.getFieldCount() != 5) {
+			throw new ValidationException(
+					"The 'nexmark-columnar' table must declare the 4 nexmark columns "
+							+ "(event_type, person, auction, bid), optionally followed by a physical "
+							+ "dateTime TIMESTAMP(3) column, but got " + rowType.getFieldCount()
+							+ " physical columns.");
+		}
+		if (rowType.getFieldCount() == 5
+				&& !rowType.getTypeAt(4).getTypeRoot().name().startsWith("TIMESTAMP")) {
+			throw new ValidationException(
+					"The 5th physical column of a 'nexmark-columnar' table must be the event-time "
+							+ "TIMESTAMP column, but got " + rowType.getTypeAt(4) + ".");
+		}
+
 		// Mirrors NexmarkTableSourceFactory so both connectors generate identical event streams.
 		int parallelism = context.getConfiguration().get(CoreOptions.DEFAULT_PARALLELISM);
 		NexmarkConfiguration nexmarkConf = NexmarkSourceOptions.convertToNexmarkConfiguration(config);
@@ -88,7 +108,7 @@ public class NexmarkColumnarTableSourceFactory implements DynamicTableSourceFact
 			nexmarkConf.stopAtEvent,
 			1);
 
-		return new NexmarkColumnarTableSource(generatorConfig, batchSize, genThreads);
+		return new NexmarkColumnarTableSource(generatorConfig, rowType, batchSize, genThreads);
 	}
 
 	@Override

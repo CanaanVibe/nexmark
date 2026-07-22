@@ -42,6 +42,7 @@ import org.apache.flink.streaming.api.functions.source.SourceFunction;
 import org.apache.flink.streaming.api.watermark.Watermark;
 import org.apache.flink.table.data.RowData;
 import org.apache.flink.table.types.logical.RowType;
+import org.apache.flink.table.types.logical.TimestampType;
 
 import org.junit.Test;
 
@@ -231,6 +232,29 @@ public class NexmarkColumnarSourceFunctionTest {
 			fail("expected IllegalStateException for a restored subtask without state");
 		} catch (IllegalStateException expected) {
 			assertTrue(expected.getMessage().contains("parallelism"));
+		}
+	}
+
+	@Test
+	public void testPhysicalDateTimeColumnMatchesNestedEventTime() throws Exception {
+		// 5-column layout: trailing physical dateTime must equal the nested dateTime of the active
+		// event branch (what the classic computed CASE column would produce).
+		List<RowType.RowField> fields = new ArrayList<>(ROW_TYPE.getFields());
+		fields.add(new RowType.RowField("dateTime", new TimestampType(3)));
+		RowType rowType5 = new RowType(false, fields);
+
+		NexmarkColumnarSourceFunction function = new NexmarkColumnarSourceFunction(
+				newGeneratorConfig(500, -1), rowType5, 64, 2);
+		List<RowData> emitted = runSource(function, false, true);
+		assertEquals(500, emitted.size());
+		int[] nestedDateTimeIndex = {6, 5, 5};
+		for (RowData row : emitted) {
+			assertEquals(5, row.getArity());
+			int type = row.getInt(0);
+			RowData nested = row.getRow(1 + type, new int[] {8, 10, 7}[type]);
+			assertEquals(
+					nested.getTimestamp(nestedDateTimeIndex[type], 3).getMillisecond(),
+					row.getTimestamp(4, 3).getMillisecond());
 		}
 	}
 
