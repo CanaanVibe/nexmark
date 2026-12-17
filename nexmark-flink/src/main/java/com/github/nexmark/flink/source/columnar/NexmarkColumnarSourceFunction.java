@@ -20,6 +20,7 @@ package com.github.nexmark.flink.source.columnar;
 
 import com.github.nexmark.flink.generator.GeneratorConfig;
 import com.github.nexmark.flink.generator.NexmarkGenerator;
+import com.github.nexmark.flink.generator.model.RawEvent;
 import com.github.nexmark.flink.source.RowDataEventDeserializer;
 
 import org.apache.arrow.memory.BufferAllocator;
@@ -299,6 +300,7 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 			BlockingQueue<Chunk> free,
 			AtomicReference<Throwable> workerError) {
 		final RowDataEventDeserializer deserializer = new RowDataEventDeserializer();
+		final RawEvent rawEvent = new RawEvent();
 		try {
 			long chunkStart = startCount + (long) workerIndex * batchSize;
 			while (running && chunkStart < splitMaxEvents) {
@@ -315,16 +317,20 @@ public class NexmarkColumnarSourceFunction extends RichParallelSourceFunction<Ro
 						new NexmarkGenerator(splitConfig, chunkStart, wallclockBaseTime);
 				if (chunk.writer != null) {
 					chunk.writer.reset();
+					// Columnar: events are generated in byte form straight into the Arrow
+					// vectors — no Event, String or RowData objects.
+					for (int i = 0; i < count; i++) {
+						generator.nextRawEvent(rawEvent);
+						if (i == 0) {
+							chunk.firstWallclockTimestamp = rawEvent.wallclockTimestamp;
+						}
+						chunk.writer.write(rawEvent);
+					}
 				}
-				for (int i = 0; i < count; i++) {
+				for (int i = 0; chunk.writer == null && i < count; i++) { // row path
 					NexmarkGenerator.NextEvent next = generator.nextEvent();
 					if (i == 0) {
 						chunk.firstWallclockTimestamp = next.wallclockTimestamp;
-					}
-					if (chunk.writer != null) {
-						// Columnar: events go straight into the Arrow vectors — no RowData layer.
-						chunk.writer.write(next);
-						continue;
 					}
 					RowData row = deserializer.deserialize(next.event);
 					if (appendEventTime) {

@@ -131,4 +131,31 @@ public class AuctionGenerator {
     long horizonMs = futureAuction - timestamp;
     return 1L + LongGenerator.nextLong(random, Math.max(horizonMs * 2, 1L));
   }
+
+  /**
+   * Byte form of {@link #nextAuction}: the same random draws in the same order, written into
+   * {@code out} instead of a new {@link Auction}.
+   */
+  public static void nextAuction(
+      long eventsCountSoFar, long eventId, SplittableRandom random, long timestamp, GeneratorConfig config,
+      RawEvent out) {
+    out.type = RawEvent.AUCTION;
+    out.auctionId = lastBase0AuctionId(config, eventId) + GeneratorConfig.FIRST_AUCTION_ID;
+    long seller;
+    if (random.nextInt(config.getHotSellersRatio()) > 0) {
+      seller = (PersonGenerator.lastBase0PersonId(config, eventId) / HOT_SELLER_RATIO) * HOT_SELLER_RATIO;
+    } else {
+      seller = PersonGenerator.nextBase0PersonId(eventId, random, config);
+    }
+    out.auctionSeller = seller + GeneratorConfig.FIRST_PERSON_ID;
+    out.auctionCategory = GeneratorConfig.FIRST_CATEGORY_ID + random.nextInt(NUM_CATEGORIES);
+    long initialBid = PriceGenerator.nextPrice(random);
+    out.auctionInitialBid = initialBid;
+    out.auctionExpires = timestamp + nextAuctionLengthMs(eventsCountSoFar, random, timestamp, config);
+    int nameLen = StringsGenerator.nextString(random, 20, ' ', out, out.auctionItemName);
+    int descLen = StringsGenerator.nextString(random, 100, ' ', out, out.auctionDescription);
+    out.auctionReserve = initialBid + PriceGenerator.nextPrice(random);
+    int currentSize = 8 + nameLen + descLen + 8 + 8 + 8 + 8 + 8;
+    StringsGenerator.nextExtra(random, currentSize, config.getAvgAuctionByteSize(), out, out.auctionExtra);
+  }
 }

@@ -45,6 +45,19 @@ public class BidGenerator {
   private static final String[] HOT_URLS = new String[] {getBaseUrl(random), getBaseUrl(random), getBaseUrl(random), getBaseUrl(random)};
 
   private static final Tuple2<String, String>[] CHANNEL_URL_CACHE = createChannelUrlCache(random);
+
+  // ASCII bytes of the tables above, for the RawEvent path.
+  private static final byte[][] HOT_CHANNEL_BYTES = PersonGenerator.asciiTable(java.util.Arrays.asList(HOT_CHANNELS));
+  private static final byte[][] HOT_URL_BYTES = PersonGenerator.asciiTable(java.util.Arrays.asList(HOT_URLS));
+  private static final byte[][] CHANNEL_BYTES = new byte[CHANNELS_NUMBER][];
+  private static final byte[][] CHANNEL_URL_BYTES = new byte[CHANNELS_NUMBER][];
+
+  static {
+    for (int i = 0; i < CHANNELS_NUMBER; i++) {
+      CHANNEL_BYTES[i] = CHANNEL_URL_CACHE[i].f0.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+      CHANNEL_URL_BYTES[i] = CHANNEL_URL_CACHE[i].f1.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    }
+  }
   
   private static class Tuple2<T1,T2> {
     public final T1 f0;
@@ -123,5 +136,39 @@ public class BidGenerator {
   private static Tuple2<String, String> getNextChannelAndurl(SplittableRandom random) {
     int channelNumber = random.nextInt(CHANNELS_NUMBER);
     return CHANNEL_URL_CACHE[channelNumber];
+  }
+
+  /**
+   * Byte form of {@link #nextBid}: the same random draws in the same order, written into
+   * {@code out} instead of a new {@link Bid}.
+   */
+  public static void nextBid(long eventId, SplittableRandom random, long timestamp, GeneratorConfig config, RawEvent out) {
+    out.type = RawEvent.BID;
+    long auction;
+    if (random.nextInt(config.getHotAuctionRatio()) > 0) {
+      auction = (AuctionGenerator.lastBase0AuctionId(config, eventId) / HOT_AUCTION_RATIO) * HOT_AUCTION_RATIO;
+    } else {
+      auction = AuctionGenerator.nextBase0AuctionId(eventId, random, config);
+    }
+    out.bidAuction = auction + GeneratorConfig.FIRST_AUCTION_ID;
+    long bidder;
+    if (random.nextInt(config.getHotBiddersRatio()) > 0) {
+      bidder = (PersonGenerator.lastBase0PersonId(config, eventId) / HOT_BIDDER_RATIO) * HOT_BIDDER_RATIO + 1;
+    } else {
+      bidder = PersonGenerator.nextBase0PersonId(eventId, random, config);
+    }
+    out.bidPrice = PriceGenerator.nextPrice(random);
+    if (random.nextInt(HOT_CHANNELS_RATIO) > 0) {
+      int i = random.nextInt(HOT_CHANNELS.length);
+      out.bidChannel.set(HOT_CHANNEL_BYTES[i]);
+      out.bidUrl.set(HOT_URL_BYTES[i]);
+    } else {
+      int channelNumber = random.nextInt(CHANNELS_NUMBER);
+      out.bidChannel.set(CHANNEL_BYTES[channelNumber]);
+      out.bidUrl.set(CHANNEL_URL_BYTES[channelNumber]);
+    }
+    // FIRST_PERSON_ID is added twice, exactly as in nextBid.
+    out.bidBidder = bidder + GeneratorConfig.FIRST_PERSON_ID + GeneratorConfig.FIRST_PERSON_ID;
+    StringsGenerator.nextExtra(random, 8 + 8 + 8 + 8, config.getAvgBidByteSize(), out, out.bidExtra);
   }
 }

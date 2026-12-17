@@ -19,6 +19,7 @@ package com.github.nexmark.flink.generator;
 
 import com.github.nexmark.flink.generator.model.AuctionGenerator;
 import com.github.nexmark.flink.generator.model.PersonGenerator;
+import com.github.nexmark.flink.generator.model.RawEvent;
 import com.github.nexmark.flink.model.Bid;
 import com.github.nexmark.flink.model.Event;
 import com.github.nexmark.flink.generator.model.BidGenerator;
@@ -99,7 +100,7 @@ public class NexmarkGenerator implements Iterator<NexmarkGenerator.NextEvent>, S
     }
   }
 
-  private final SplittableRandom random = new SplittableRandom();
+  private final SplittableRandom random;
 
   /**
    * Configuration to generate events against.
@@ -116,7 +117,18 @@ public class NexmarkGenerator implements Iterator<NexmarkGenerator.NextEvent>, S
   private long maxEvents;
 
   public NexmarkGenerator(GeneratorConfig config, long eventsCountSoFar, long wallclockBaseTime) {
+    this(config, eventsCountSoFar, wallclockBaseTime, new SplittableRandom());
+  }
+
+  /** Same as above with a seeded random, so tests can compare the event and byte paths. */
+  public NexmarkGenerator(GeneratorConfig config, long eventsCountSoFar, long wallclockBaseTime, long seed) {
+    this(config, eventsCountSoFar, wallclockBaseTime, new SplittableRandom(seed));
+  }
+
+  private NexmarkGenerator(
+      GeneratorConfig config, long eventsCountSoFar, long wallclockBaseTime, SplittableRandom random) {
     checkNotNull(config);
+    this.random = random;
     this.config = config;
     this.eventsCountSoFar = eventsCountSoFar;
     this.wallclockBaseTime = wallclockBaseTime;
@@ -191,6 +203,38 @@ public class NexmarkGenerator implements Iterator<NexmarkGenerator.NextEvent>, S
 
     eventsCountSoFar++;
     return new NextEvent(wallclockTimestamp, adjustedEventTimestamp, event, watermark);
+  }
+
+  /**
+   * Byte form of {@link #nextEvent()} for columnar writers: fills {@code out} instead of allocating
+   * an {@link Event}. Uses the same random draws in the same order, so a generator with the same
+   * seed and position produces the same values either way.
+   */
+  public void nextRawEvent(RawEvent out) {
+    if (wallclockBaseTime < 0) {
+      wallclockBaseTime = System.currentTimeMillis();
+    }
+    long eventTimestamp = config.timestampForEvent(config.nextEventNumber(eventsCountSoFar));
+    long adjustedEventTimestamp = config.timestampForEvent(config.nextAdjustedEventNumber(eventsCountSoFar));
+    long watermark = config.timestampForEvent(config.nextEventNumberForWatermark(eventsCountSoFar));
+    long wallclockTimestamp = wallclockBaseTime + (eventTimestamp - getCurrentConfig().baseTime);
+
+    long newEventId = getNextEventId();
+    long rem = newEventId % config.totalProportion;
+
+    out.clearScratch();
+    if (rem < config.personProportion) {
+      PersonGenerator.nextPerson(newEventId, random, adjustedEventTimestamp, config, out);
+    } else if (rem < config.personProportion + config.auctionProportion) {
+      AuctionGenerator.nextAuction(eventsCountSoFar, newEventId, random, adjustedEventTimestamp, config, out);
+    } else {
+      BidGenerator.nextBid(newEventId, random, adjustedEventTimestamp, config, out);
+    }
+    out.wallclockTimestamp = wallclockTimestamp;
+    out.eventTimestamp = adjustedEventTimestamp;
+    out.watermark = watermark;
+
+    eventsCountSoFar++;
   }
 
   @Override

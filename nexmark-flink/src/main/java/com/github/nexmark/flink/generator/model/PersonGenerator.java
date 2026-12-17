@@ -52,6 +52,21 @@ public class PersonGenerator {
 
   private static final String[] CREDIT_CARD_STRINGS = createCreditCardStrings();
 
+  // ASCII bytes of the tables above, for the RawEvent path.
+  private static final byte[][] US_STATE_BYTES = asciiTable(US_STATES);
+  private static final byte[][] US_CITY_BYTES = asciiTable(US_CITIES);
+  private static final byte[][] FIRST_NAME_BYTES = asciiTable(FIRST_NAMES);
+  private static final byte[][] LAST_NAME_BYTES = asciiTable(LAST_NAMES);
+  private static final byte[][] CREDIT_CARD_BYTES = asciiTable(Arrays.asList(CREDIT_CARD_STRINGS));
+
+  static byte[][] asciiTable(List<String> values) {
+    byte[][] table = new byte[values.size()][];
+    for (int i = 0; i < table.length; i++) {
+      table[i] = values.get(i).getBytes(java.nio.charset.StandardCharsets.US_ASCII);
+    }
+    return table;
+  }
+
   /** Generate and return a random person with next available id. */
   public static Person nextPerson(
           long nextEventId, SplittableRandom random, long timestamp, GeneratorConfig config) {
@@ -138,4 +153,48 @@ public class PersonGenerator {
     }
     return sb.toString();
   }
+
+  /**
+   * Byte form of {@link #nextPerson}: the same random draws in the same order, written into
+   * {@code out} instead of a new {@link Person}.
+   */
+  public static void nextPerson(
+      long nextEventId, SplittableRandom random, long timestamp, GeneratorConfig config, RawEvent out) {
+    out.type = RawEvent.PERSON;
+    out.personId = lastBase0PersonId(config, nextEventId) + GeneratorConfig.FIRST_PERSON_ID;
+
+    // name: FIRST + " " + LAST
+    int start = out.scratchLen;
+    out.appendScratch(FIRST_NAME_BYTES[random.nextInt(FIRST_NAME_BYTES.length)]);
+    out.appendScratch((byte) ' ');
+    out.appendScratch(LAST_NAME_BYTES[random.nextInt(LAST_NAME_BYTES.length)]);
+    out.sliceScratch(out.personName, start);
+
+    // email: nextString(7) + "@" + nextString(5) + ".com"
+    start = out.scratchLen;
+    StringsGenerator.appendString(random, 7, ' ', out);
+    out.appendScratch((byte) '@');
+    StringsGenerator.appendString(random, 5, ' ', out);
+    out.appendScratch(DOT_COM);
+    out.sliceScratch(out.personEmail, start);
+
+    // credit card: four 4-digit groups separated by spaces
+    start = out.scratchLen;
+    for (int i = 0; i < 4; i++) {
+      if (i > 0) {
+        out.appendScratch((byte) ' ');
+      }
+      out.appendScratch(CREDIT_CARD_BYTES[random.nextInt(CREDIT_CARD_BYTES.length)]);
+    }
+    out.sliceScratch(out.personCreditCard, start);
+
+    out.personCity.set(US_CITY_BYTES[random.nextInt(US_CITY_BYTES.length)]);
+    out.personState.set(US_STATE_BYTES[random.nextInt(US_STATE_BYTES.length)]);
+
+    int currentSize = 8 + out.personName.len + out.personEmail.len + out.personCreditCard.len
+        + out.personCity.len + out.personState.len;
+    StringsGenerator.nextExtra(random, currentSize, config.getAvgPersonByteSize(), out, out.personExtra);
+  }
+
+  private static final byte[] DOT_COM = {'.', 'c', 'o', 'm'};
 }
